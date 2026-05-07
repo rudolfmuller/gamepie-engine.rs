@@ -1,14 +1,17 @@
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
+mod error;
 mod surface;
 mod window;
+#[derive(Debug)]
 
 pub struct Position {
     pub x: f32,
     pub y: f32,
     /*anchor,*/
 }
+#[derive(Debug)]
 
 pub struct Scale {
     pub w: usize,
