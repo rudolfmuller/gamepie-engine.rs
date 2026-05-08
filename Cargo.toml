@@ -1,9 +1,9 @@
 [package]
 name = "gamepie-engine"
 version = "0.1.0"
-edition = "2024"
+edition = "2018"
 
 [dependencies]
 thiserror = "2.0.18"
 wgpu = "29.0.3"
-winit = "0.30.13"
+winit = { version = "0.30", features = ["wayland", "x11"] }
