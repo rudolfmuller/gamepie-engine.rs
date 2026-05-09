@@ -1,4 +1,4 @@
-use crate::runner::Event;
+use crate::event::Event;
 /// The structure that holds the data for the current frame
 #[derive(Debug)]
 pub struct FrameState<'a> {
