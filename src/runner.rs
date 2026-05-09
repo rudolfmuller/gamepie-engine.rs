@@ -1,60 +1,17 @@
-use std::fmt::Display;
+use crate::{error::WindowError, event::Event, frame_state::FrameState, window::Window};
 
-use crate::{error::WindowError, window::Window};
-
-#[derive(Debug)]
-pub enum Event {
-    CloseRequested,
-    Resize { w: u32, h: u32 },
-    CursorMoved { x: f32, y: f32 },
-    MousePressed { button: u8 },
-    MouseReleased { button: u8 },
-    KeyPressed { key: String },
-    KeyReleased { key: String },
-    RedrawRequested,
-}
-impl Event {
-    pub(crate) fn from_winit(event: &winit::event::WindowEvent) -> Option<Event> {
-        match event {
-            winit::event::WindowEvent::CloseRequested => Some(Event::CloseRequested),
-            winit::event::WindowEvent::RedrawRequested => Some(Event::RedrawRequested),
-
-            winit::event::WindowEvent::Resized(size) => Some(Event::Resize {
-                w: size.width,
-                h: size.height,
-            }),
-
-            winit::event::WindowEvent::CursorMoved { position, .. } => Some(Event::CursorMoved {
-                x: position.x as f32,
-                y: position.y as f32,
-            }),
-
-            winit::event::WindowEvent::KeyboardInput { event, .. } => {
-                let key = match &event.logical_key {
-                    winit::keyboard::Key::Character(ch) => ch.to_string(),
-                    other => format!("{:?}", other),
-                };
-
-                match event.state {
-                    winit::event::ElementState::Pressed => Some(Event::KeyPressed { key }),
-
-                    winit::event::ElementState::Released => Some(Event::KeyReleased { key }),
-                }
-            }
-            _ => None,
-        }
-    }
-}
 pub struct Runner {
     window: Window,
-    update: Option<Box<dyn FnMut(&[Event])>>,
+    update: Option<Box<dyn FnMut(&FrameState)>>,
+    max_fps: f32,
     events: Vec<Event>,
 }
 impl Runner {
     pub fn new() -> Self {
         Self {
-            window: Window::dummy(),
+            window: Window::default(),
             update: None,
+            max_fps: 30.0,
             events: vec![],
         }
     }
@@ -62,9 +19,14 @@ impl Runner {
         self.window = window;
         self
     }
+    pub fn with_fps_limit(mut self, limit: f32) -> Self {
+        self.max_fps = limit;
+        self
+    }
+
     pub fn on_loop<F>(mut self, f: F) -> Self
     where
-        F: FnMut(&[Event]) + 'static,
+        F: FnMut(&FrameState) + 'static,
     {
         self.update = Some(Box::new(f));
         self
@@ -72,6 +34,8 @@ impl Runner {
     pub fn run(mut self) -> Result<(), WindowError> {
         let mut events = self.events;
         let mut update = self.update;
+        let mut last_frame = std::time::Instant::now();
+        let frame_time = std::time::Duration::from_secs_f32(1.0 / self.max_fps);
 
         self.window.run_handler(move |event| {
             if let Some(e) = Event::from_winit(&event) {
@@ -80,11 +44,21 @@ impl Runner {
 
             match event {
                 winit::event::WindowEvent::RedrawRequested => {
+                    let now = std::time::Instant::now();
+                    let dt = now.duration_since(last_frame).as_secs_f32();
+                    last_frame = now;
                     if let Some(update) = &mut update {
-                        update(&events);
+                        update(&FrameState {
+                            events: &events,
+                            dt,
+                        });
                     }
-
                     events.clear();
+
+                    let elapsed = last_frame.elapsed();
+                    if elapsed < frame_time {
+                        std::thread::sleep(frame_time - elapsed);
+                    }
                 }
 
                 _ => {}
