@@ -1,8 +1,6 @@
 use crate::error::WindowError;
 use crate::Scale;
-use std::sync::Arc;
-use winit::event::{Event, WindowEvent};
-//use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+use winit::event::Event;
 
 #[derive(Debug, Clone)]
 pub struct WindowAttributes {
@@ -26,18 +24,12 @@ impl std::default::Default for WindowAttributes {
 
 #[derive(Debug)]
 pub struct Window {
-    //pub title: String,
-    //pub scale: Scale,
     attributes: WindowAttributes,
-    window: Option<Arc<winit::window::Window>>,
-    event_loop: Option<winit::event_loop::EventLoop<()>>,
 }
 impl Window {
     pub fn new() -> Self {
         Self {
             attributes: WindowAttributes::default(),
-            window: None,
-            event_loop: None,
         }
     }
     pub fn with_title(mut self, title: &str) -> Self {
@@ -56,58 +48,51 @@ impl Window {
         self.attributes.min_scale = Some(min);
         self
     }
-
-    pub fn spawn(&self) -> Result<Self, WindowError> {
-        let attributes = self.attributes.clone();
+    pub(crate) fn run_handler<F>(self, mut handler: F) -> Result<(), WindowError>
+    where
+        F: FnMut(winit::event::WindowEvent),
+    {
         let event_loop = winit::event_loop::EventLoop::new().map_err(WindowError::EventLoop)?;
-        let window = Arc::new(
-            event_loop
-                .create_window(
-                    winit::window::Window::default_attributes()
-                        .with_title(attributes.title.clone())
-                        .with_inner_size(winit::dpi::LogicalSize::new(
-                            attributes.scale.w,
-                            attributes.scale.h,
-                        )),
-                )
-                .map_err(WindowError::OsError)?,
-        );
-        Ok(Self {
-            attributes,
-            window: Some(window),
-            event_loop: Some(event_loop),
-        })
-    }
-    pub fn run(mut self) -> Result<(), WindowError> {
-        let window = self.window.clone();
-        let event_loop = self
-            .event_loop
-            .take()
-            .ok_or(WindowError::MissingEventLoop)?;
+        let mut window: Option<winit::window::Window> = None;
+        let attributes = self.attributes.clone();
 
         event_loop
             .run(move |event, elwt| match event {
-                Event::WindowEvent {
-                    event: WindowEvent::CloseRequested,
-                    ..
-                } => {
-                    elwt.exit();
+                Event::WindowEvent { event, .. } => {
+                    handler(event);
                 }
-
+                Event::Resumed => {
+                    if window.is_none() {
+                        window = Some(
+                            elwt.create_window(
+                                winit::window::WindowAttributes::default()
+                                    .with_title(attributes.title.clone())
+                                    .with_inner_size(winit::dpi::LogicalSize::new(
+                                        attributes.scale.w,
+                                        attributes.scale.h,
+                                    ))
+                                    .with_visible(true),
+                            )
+                            .unwrap(),
+                        );
+                    }
+                    println!("window ready")
+                }
+                Event::LoopExiting => elwt.exit(),
                 Event::AboutToWait => {
-                    if let Some(w) = &window {
-                        w.request_redraw();
+                    if let Some(window) = &window {
+                        window.request_redraw();
                     }
                 }
-
-                Event::WindowEvent {
-                    event: WindowEvent::RedrawRequested,
-                    ..
-                } => {}
-                Event::Resumed => println!("window ready"),
-
                 _ => {}
             })
             .map_err(WindowError::EventLoop)
+    }
+}
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            attributes: WindowAttributes::default(),
+        }
     }
 }
